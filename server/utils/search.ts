@@ -57,16 +57,17 @@ export function createSearchIndex(sections: Section[]) {
     const pages = extraPages.filter(page => !sections.some(section => section.id === page.id));
     return [...sections, ...pages].flatMap(section => {
         const id = section.id.replace(/^\//, '');
-        const title = section.titles.at(-1);
+        const title = section.title || section.titles.at(-1);
         if (!id || !title) return [];
 
-        const normalizedTitles = section.titles.map(title => title.toLowerCase());
+        const titles = section.titles.at(-1) === title ? section.titles : [...section.titles, title];
+        const normalizedTitles = titles.map(title => title.toLowerCase());
         const normalizedTitleText = normalizedTitles.join(' ');
         const normalizedContent = section.content.toLowerCase();
         return [{
             result: {
-                id, title, titles: section.titles, level: section.level,
-                tag: section.titles.at(-2),
+                id, title, titles, level: section.level,
+                tag: titles.at(-2),
                 description: section.content.length > 200 ? section.content.substring(0, 197) + '...' : section.content,
                 content: section.content,
                 url: `/docs/${id}`,
@@ -78,7 +79,7 @@ export function createSearchIndex(sections: Section[]) {
     });
 }
 
-type SearchIndex = ReturnType<typeof createSearchIndex>;
+export type SearchIndex = ReturnType<typeof createSearchIndex>;
 
 const scoreSection = (sectionData: SearchIndex[number], normalizedQuery: string, words: string[]): number => {
     const section = sectionData.result;
@@ -154,13 +155,13 @@ export const processSearchResults = (index: SearchIndex, query: string): SearchR
     for (const section of index) {
         const score = scoreSection(section, normalizedQuery, words);
         if (!score) continue;
-        const { title } = section.result;
-        highestByTitle.set(title, Math.max(highestByTitle.get(title) ?? 0, score));
+        const group = section.result.tag ?? section.result.title;
+        highestByTitle.set(group, Math.max(highestByTitle.get(group) ?? 0, score));
         results.push({ ...section.result, score });
     }
 
     for (const result of results) {
-        if (result.score < highestByTitle.get(result.title)!) result.score -= 5;
+        if (result.score < highestByTitle.get(result.tag ?? result.title)!) result.score -= 5;
     }
     return results.sort((a, b) => b.score - a.score);
 };
@@ -209,7 +210,7 @@ export const openLink = async (link: string, event: H3Event): Promise<SearchResu
     }
     // remove '#' and anything after it
     if (link.includes('#')) {
-        link = link.split('#')[0];
+        link = link.slice(0, link.indexOf('#'));
     }
 
     // check if it is an extra page
@@ -232,20 +233,17 @@ export const openLink = async (link: string, event: H3Event): Promise<SearchResu
     
     if (!result) return null;
 
-    // Map result to SearchResult, ensuring content is present
-    // Nuxt Content usually puts content in 'body' as AST, but we might need a string representation
-    // If 'content' field is missing, we need to handle it.
-    // Assuming 'content' or 'description' might be available or we need to fallback.
-    
+    const legacy = result as { _path?: string; content?: string };
+    const content = result.rawbody || legacy.content || result.description || '';
     return {
-        id: result._path || result.id || link, // Use _path if available
+        id: legacy._path || result.id || link,
         title: result.title || 'Untitled',
         titles: [result.title || 'Untitled'],
         level: 1,
-        content: result.rawbody || result.content || result.description || '', // Use rawbody for markdown content
-        contentRaw: result.rawbody || result.content || result.description || '',
+        content,
+        contentRaw: content,
         score: 1,
-        url: result.path || result._path || link, // Use path from result
+        url: result.path || legacy._path || link,
         description: result.description || ''
     };
 };

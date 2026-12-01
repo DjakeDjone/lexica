@@ -1,25 +1,5 @@
-import type { H3Event } from 'h3';
-import { createSearchIndex, processSearchResults, type Section, type SearchResultsResponse } from '../utils/search';
-
-type SearchIndex = ReturnType<typeof createSearchIndex>;
-let index: Promise<SearchIndex> | undefined;
-
-async function loadSections(event: H3Event, rebuild: boolean) {
-  if (!import.meta.dev && !rebuild) {
-    const sections = await useStorage('lexica-search').getItem<Section[]>('sections.json');
-    if (sections) return sections;
-  }
-  return await queryCollectionSearchSections(event, 'docs');
-}
-
-function getSearchIndex(event: H3Event, rebuild: boolean) {
-  if (!index || rebuild) {
-    const pending = loadSections(event, rebuild).then(createSearchIndex);
-    index = pending;
-    pending.catch(() => { if (index === pending) index = undefined; });
-  }
-  return index;
-}
+import { processSearchResults, type SearchResultsResponse } from '../utils/search';
+import { getSearchIndex } from '../utils/search-index';
 
 export default defineCachedEventHandler(async (event): Promise<SearchResultsResponse> => {
   const query = ((getQuery(event).q as string) || '').trim();

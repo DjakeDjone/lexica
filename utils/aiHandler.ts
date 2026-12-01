@@ -31,9 +31,9 @@ export const useAiHandler = () => {
     const currentChatId = ref<string | null>(null);
 
     const llmHistory = (h: ChatMessage[]) => {
-        return h.map(msg => ({
+        return h.slice(-6).map(msg => ({
             role: msg.role,
-            content: msg.content,
+            content: msg.content.length > 1000 ? msg.content.slice(0, 997) + '...' : msg.content,
         }));
     }
 

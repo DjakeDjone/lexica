@@ -41,4 +41,12 @@ test('Lexa keeps sources and streamed text and flags incomplete replies', async 
         { role: 'user', content: 'was ist ldap' },
         { role: 'assistant', content: answer.content },
     ]);
+
+    const longAnswer = 'a'.repeat(1500);
+    for (let i = 0; i < 7; i++) chat.history.value.push({ role: 'assistant', content: longAnswer });
+    frames = [{ content: 'ok' }, { done: true }];
+    await chat.askAi('Continue', []);
+    assert.equal(requests.at(-1).history.length, 6);
+    assert.ok(requests.at(-1).history.every(msg => msg.content.length === 1000));
+    assert.equal(chat.history.value.at(-3).content, longAnswer);
 });

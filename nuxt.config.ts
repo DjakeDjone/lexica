@@ -1,3 +1,4 @@
+import { buildEmbeddings } from "./scripts/build-embeddings";
 import tailwindcss from "@tailwindcss/vite";
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
@@ -59,7 +60,6 @@ export default defineNuxtConfig({
     "@formkit/auto-animate",
     "@vueuse/nuxt",
     "@nuxt/icon",
-    "~/modules/embeddings",
     "nuxt-component-meta",
   ],
 
@@ -77,7 +77,7 @@ export default defineNuxtConfig({
     hooks: {
       async "prerender:generate"(route, nitro) {
         if (route.route === "/api/debug" && !route.error && route.contents) {
-          // Bundle Nuxt Content's sections for cold searches on a new server instance.
+          await buildEmbeddings(JSON.parse(route.contents), nitro.options.rootDir);
           await nitro.storage.setItem("lexica-search:sections.json", route.contents);
           route.skip = true;
         }
