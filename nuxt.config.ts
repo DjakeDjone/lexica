@@ -71,6 +71,7 @@ export default defineNuxtConfig({
   nitro: {
     // Nitro timing emits broken relative imports in the bundled Vue entry when DEBUG is set.
     timing: false,
+    vercel: { functions: { maxDuration: 60 } },
     prerender: { routes: ["/", "/_payload.json", "/api/debug"] },
     bundledStorage: ["lexica-search"],
     hooks: {

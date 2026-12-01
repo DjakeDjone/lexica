@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import type { ChatCompletionChunk } from "groq-sdk/resources/chat/completions";
 import type { SearchResult } from "../utils/search";
 import { askLLM } from "../utils/llm/chat";
 import {
@@ -226,9 +228,10 @@ export default defineEventHandler(async (event) => {
             withoutContext,
             aiSettings,
         );
-        const readable = await createAiStream(aiResponse, relevantSections);
-
-        return sendStream(event, readable);
+        const framed = getHeader(event, "accept") === "application/x-ndjson";
+        setHeader(event, "Content-Type", framed ? "application/x-ndjson" : "text/plain; charset=utf-8");
+        setHeader(event, "Cache-Control", "no-store");
+        return sendStream(event, Readable.from(createAiStream(aiResponse, relevantSections, framed)));
     } catch (error: any) {
         console.error("[API] Error in /api/ai:", error);
         const mappedError = mapApiError(error);
@@ -241,41 +244,24 @@ export default defineEventHandler(async (event) => {
     }
 });
 
-const createAiStream = async (
-    groqStream: any,
+async function* createAiStream(
+    groqStream: AsyncIterable<ChatCompletionChunk>,
     relevantSections: SearchResult[],
-) => {
-    const { Readable } = await import("stream");
+    framed: boolean,
+) {
+    const sources = relevantSections.map(section => ({
+        title: section.title || section.url || section.id,
+        url: section.url ?? section.id.replace("docs", "").replace(".md", ""),
+    }));
+    yield framed ? JSON.stringify({ sources }) + "\n" : `$SOURCES$${JSON.stringify(sources)}\n$SOURCES$\n`;
 
-    const readable = new Readable({
-        read() {},
-    });
-
-    // Send relevantSections as the first chunk (JSON stringified, prefixed for client parsing)
-    readable.push(
-        `$SOURCES$${
-            JSON.stringify(relevantSections.map((section) => ({
-                title: section.title,
-                url: section.url ??
-                    section.id.replace("docs", "").replace(".md", ""),
-            })))
-        }\n$SOURCES$\n`,
-    );
-
-    (async () => {
-        try {
-            for await (const chunk of groqStream) {
-                const content = chunk.choices[0]?.delta?.content || "";
-                if (content) {
-                    readable.push(content);
-                }
-            }
-            readable.push(null); // End of stream
-        } catch (error) {
-            console.error("Error in AI stream processing:", error);
-            readable.emit("error", error);
+    let finished = false;
+    for await (const chunk of groqStream) {
+        const choice = chunk.choices[0];
+        if (choice?.delta.content) {
+            yield framed ? JSON.stringify({ content: choice.delta.content }) + "\n" : choice.delta.content;
         }
-    })();
-
-    return readable;
-};
+        if (choice?.finish_reason === "stop") finished = true;
+    }
+    if (framed && finished) yield '{"done":true}\n';
+}

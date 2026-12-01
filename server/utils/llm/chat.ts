@@ -4,7 +4,8 @@ import type { SearchResult } from "../search";
 import { openLink } from "../search";
 import { getRelevantSections } from "../llm-search";
 import { systemPromptWithContext, systemPromptWithoutContext } from "./prompts";
-import { createGroqClient, getResponseContent, sectionsToContext } from "./shared";
+import { LEXA_CHAT_MODEL } from "./config";
+import { createGroqClient, getResponseContent, sectionsToContext, truncateText } from "./shared";
 
 const contextualizeQuery = async (
     query: string,
@@ -13,10 +14,10 @@ const contextualizeQuery = async (
     if (!history || history.length === 0) return query;
 
     const groq = createGroqClient();
-    const relevantHistory = history.slice(-6);
 
     const response = await groq.chat.completions.create({
-        model: DEFAULT_LLM_MODEL,
+        model: LEXA_CHAT_MODEL,
+        reasoning_effort: "none",
         messages: [
             {
                 role: "system",
@@ -35,7 +36,7 @@ Output: "How do I install Nginx?"
 If the question is already standalone, output it exactly as is.
 Do NOT answer the question. ONLY output the rephrased question.`,
             },
-            ...relevantHistory,
+            ...history,
             { role: "user", content: `Rephrase this question: "${query}"` },
         ],
         temperature: 0.1,
@@ -57,13 +58,16 @@ export const askLLM = async (
     withoutContext?: boolean,
     aiSettings: { model?: string; useTools?: boolean } = {},
 ) => {
-    let context = "";
     let relevantSections: SearchResult[] = [];
 
+    // Bound old turns and document excerpts to leave room in the provider's input budget.
+    const recentHistory = history.slice(-6).map(message => typeof message.content === "string"
+        ? { ...message, content: truncateText(message.content, 1000) }
+        : message);
     let searchPrompt = prompt;
     if (!withoutContext && !contextLinks && history.length > 0) {
         try {
-            searchPrompt = await contextualizeQuery(prompt, history);
+            searchPrompt = await contextualizeQuery(prompt, recentHistory);
         } catch (error) {
             console.error("Failed to contextualize query:", error);
         }
@@ -72,7 +76,6 @@ export const askLLM = async (
     if (!withoutContext) {
         if (!contextLinks) {
             relevantSections = await getRelevantSections(searchPrompt, event);
-            context = sectionsToContext(relevantSections);
         } else {
             for (const link of contextLinks) {
                 const section = await openLink(link, event);
@@ -82,14 +85,14 @@ export const askLLM = async (
                     console.warn(`Could not fetch section for link: ${link}, ${section}`);
                 }
             }
-            console.log("Fetched sections for provided links:", relevantSections);
-            console.log("withoutContext:", contextLinks);
-            context = sectionsToContext(relevantSections);
         }
     }
 
-    console.log("Using context:", context);
-
+    const excerptLength = Math.floor(12000 / Math.max(1, relevantSections.length));
+    const context = sectionsToContext(relevantSections.map(section => ({
+        ...section,
+        content: truncateText(section.content ?? "", excerptLength),
+    })));
     const promptWithContext = `
         Context:
         ${context}
@@ -103,23 +106,18 @@ export const askLLM = async (
             role: "system",
             content: withoutContext ? systemPromptWithoutContext : systemPromptWithContext,
         },
-        ...history,
+        ...recentHistory,
         {
             role: "user",
             content: withoutContext ? prompt : promptWithContext,
         },
     ];
 
-    console.log("------------------------------------------------------------------");
-    console.log("DEBUG: RAG Mode:", !withoutContext);
-    console.log("DEBUG: Context Length:", context.length);
-    console.log("DEBUG: Context Preview:", context.substring(0, 500));
-    console.log("DEBUG: Messages sent to LLM:", JSON.stringify(messages, null, 2));
-    console.log("------------------------------------------------------------------");
-
+    const model = aiSettings.model || LEXA_CHAT_MODEL;
     const groq = createGroqClient();
     const response = await groq.chat.completions.create({
-        model: aiSettings.model || "openai/gpt-oss-120b",
+        model,
+        reasoning_effort: model === LEXA_CHAT_MODEL ? "none" : undefined,
         messages,
         max_completion_tokens: 4096,
         temperature: 0.1,

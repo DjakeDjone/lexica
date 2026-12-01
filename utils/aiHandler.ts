@@ -6,6 +6,7 @@ export type ChatMessage = {
     content: string;
     sources?: { title: string; url: string }[];
     thinking?: string;
+    error?: string;
     type?: 'chat' | 'test';
     testData?: any;
     userAnswers?: any;
@@ -118,6 +119,7 @@ export const useAiHandler = () => {
     }
 
     const askAi = async (question: string, selectedContext: SearchResult[], useTools: boolean = false, model?: string, action: 'chat' | 'generate_test' | 'grade_test' = 'chat', extraBody: any = {}) => {
+        if (status.value.loading) return;
         status.value.error = null;
         status.value.loading = true;
 
@@ -126,6 +128,8 @@ export const useAiHandler = () => {
             createNewChat();
         }
 
+        const previousMessages = llmHistory(history.value.filter(msg => !msg.error && msg.content));
+        let reply: ChatMessage | undefined;
         if (action === 'chat') {
              history.value.push({ role: 'user', content: question });
         } else if (action === 'generate_test') {
@@ -140,11 +144,12 @@ export const useAiHandler = () => {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
+                    Accept: action === 'chat' ? 'application/x-ndjson' : 'application/json',
 
                 },
                 body: JSON.stringify({
                     question,
-                    history: llmHistory(history.value),
+                    history: previousMessages,
                     context: selectedContext.length > 0 ? selectedContext.map(c => c.id) : undefined,
                     withoutContext: !useTools && selectedContext.length === 0,
                     useTools,
@@ -193,63 +198,26 @@ export const useAiHandler = () => {
             if (!response.body) {
                 throw new Error(`Error: No response body`);
             }
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let done = false;
-
-            history.value.push({ role: 'assistant', content: '', sources: undefined, thinking: undefined });
-            const currentAssistantMessage = history.value[history.value.length - 1]!;
-
-            const sourcesPrefix = '$SOURCES$';
-            const thinkPrefix = '<think>';
-            const thinkSuffix = '</think>';
-
+            history.value.push({ role: 'assistant', content: '' });
+            reply = history.value[history.value.length - 1]!;
+            const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
             let buffer = '';
-            let parsingState: 'sources' | 'thinking' | 'content' = 'sources';
-
-            while (!done) {
-                const { value, done: doneReading } = await reader.read();
-                done = doneReading;
-                buffer += decoder.decode(value, { stream: true });
-
-                if (parsingState === 'sources') {
-                    const sourcesEndMarker = `\n${sourcesPrefix}\n`;
-                    if (buffer.startsWith(sourcesPrefix)) {
-                        const sourcesEnd = buffer.indexOf(sourcesEndMarker);
-                        if (sourcesEnd !== -1) {
-                            const sourcesString = buffer.substring(sourcesPrefix.length, sourcesEnd).trim();
-                            try {
-                                currentAssistantMessage.sources = JSON.parse(sourcesString);
-                            } catch (e) {
-                                console.error('Error parsing sources JSON:', e);
-                                currentAssistantMessage.sources = [];
-                            }
-                            buffer = buffer.substring(sourcesEnd + sourcesEndMarker.length);
-                            parsingState = 'thinking';
-                        }
-                    } else if (done || !buffer.startsWith('$')) {
-                        currentAssistantMessage.sources = [];
-                        parsingState = 'thinking';
-                    }
+            let complete = false;
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += value;
+                const lines = buffer.split('\n');
+                buffer = lines.pop()!;
+                for (const line of lines) {
+                    const frame = JSON.parse(line);
+                    if (frame.sources) reply.sources = frame.sources;
+                    if (frame.content) reply.content += frame.content;
+                    if (frame.done === true) complete = true;
                 }
-
-                if (parsingState === 'thinking') {
-                    if (buffer.startsWith(thinkPrefix)) {
-                        const thinkEnd = buffer.indexOf(thinkSuffix);
-                        if (thinkEnd !== -1) {
-                            currentAssistantMessage.thinking = buffer.substring(thinkPrefix.length, thinkEnd);
-                            buffer = buffer.substring(thinkEnd + thinkSuffix.length);
-                            parsingState = 'content';
-                        }
-                    } else if (done || buffer.length > 0) {
-                        currentAssistantMessage.thinking = '';
-                        parsingState = 'content';
-                    }
-                }
-
-                if (parsingState === 'content') {
-                    currentAssistantMessage.content = buffer;
-                }
+            }
+            if (!complete || !reply.content.trim()) {
+                throw new Error('The reply was interrupted. Please try again.');
             }
 
             // Save the chat after completion
@@ -257,7 +225,12 @@ export const useAiHandler = () => {
 
         } catch (error: any) {
             console.error("Error in askAi:", error);
-            status.value.error = error.message || 'An error occurred while communicating with the AI.';
+            status.value.error = reply ? 'The reply was interrupted. Please try again.'
+                : error.message || 'An error occurred while communicating with the AI.';
+            if (reply) {
+                reply.error = status.value.error!;
+                saveCurrentChat();
+            }
         } finally {
             status.value.loading = false;
         }

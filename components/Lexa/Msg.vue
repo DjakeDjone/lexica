@@ -3,6 +3,8 @@
 const props = defineProps<{
     message: string;
     thinking?: string;
+    pending?: boolean;
+    error?: string;
     role: 'user' | 'system' | 'assistant';
     sources: { title: string; url: string }[] | undefined;
     type?: 'chat' | 'test';
@@ -48,7 +50,7 @@ const openAllSources = () => {
             <LexaTest v-if="type === 'test' && testData" :questions="testData" :userAnswers="userAnswers"
                 :grading="grading" @submit="emit('submit', $event)" />
             <div v-else>
-                <div>
+                <div v-if="thinking || (pending && !message)">
                     <div @click="expandedThinking = !expandedThinking">
                         <strong class="opacity-70">
                             <Icon name="emojione-monotone:thinking-face" /> Thinking
@@ -60,6 +62,7 @@ const openAllSources = () => {
                     </div>
                     <p v-if="thinking && expandedThinking" class="italic text-gray-500 mb-2">{{ thinking }}</p>
                 </div>
+                <p v-if="error || (!pending && !message)" role="alert">{{ error || 'The reply was interrupted. Please try again.' }}</p>
                 <div class="ai-message">
                     <div v-html="message"></div>
                 </div>
@@ -78,7 +81,7 @@ const openAllSources = () => {
                 <li v-for="(source, index) in sources" :key="index">
                     <a :href="source.url" target="_blank" rel="noopener" class="text-blue-600 hover:underline">
                         <Icon name="mdi:document" class="inline-block mr-1" />
-                        {{ source.title }}
+                        {{ source.title || source.url }}
                     </a>
                 </li>
             </ul>

@@ -1,21 +1,19 @@
-import Groq from "groq-sdk";
+import { LEXA_CHAT_MODEL } from "./llm/config";
+import { createGroqClient } from "./llm/shared";
 import type { H3Event } from "h3";
 import { createSearchIndex, openLink, processSearchResults, type SearchResult } from "./search";
 import { searchVectors } from "./vector-search";
 
-const groqApiKey = useRuntimeConfig().groqApiKey;
-
 export const getRelevantSections = async (query: string, event: H3Event): Promise<SearchResult[]> => {
       const sections = await queryCollectionSearchSections(event, 'docs');
 
-      const groq = new Groq({
-            apiKey: groqApiKey,
-      });
+      const groq = createGroqClient();
 
 
       // ai creates search queries
       const searches = await groq.chat.completions.create({
-            model: "openai/gpt-oss-120b",
+            model: LEXA_CHAT_MODEL,
+            reasoning_effort: "none",
             messages: [
                   {
                         role: "system",
@@ -59,7 +57,6 @@ The search queries should be in english and german.
             const filteredResults = processSearchResults(index, searchQuery);
             filteredResults.forEach(r => r.score += (3 - i));
             results.push(...filteredResults);
-            results.push(...filteredResults);
       }
 
       // Add vector search results
@@ -81,7 +78,6 @@ The search queries should be in english and german.
       const uniqueResults = Array.from(new Set(results.map(r => r.id))).map(id => {
             return results.find(r => r.id === id);
       }).filter((r): r is SearchResult => r !== undefined);
-      console.log("Unique results:", uniqueResults);
 
       uniqueResults.sort((a, b) => b.score - a.score);
       const slicedResults = uniqueResults.slice(0, 10);
@@ -116,8 +112,6 @@ The search queries should be in english and german.
             r.url = (useRuntimeConfig().baseUrl || 'http://localhost:3000') + r.url;
 
       });
-      console.log("Final relevant sections:", slicedResults);
-      // remove results with 
 
       return slicedResults;
 };
