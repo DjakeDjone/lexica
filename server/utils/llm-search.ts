@@ -1,6 +1,6 @@
 import Groq from "groq-sdk";
 import type { H3Event } from "h3";
-import { openLink, processSearchResults, SearchResult } from "./search";
+import { createSearchIndex, openLink, processSearchResults, type SearchResult } from "./search";
 import { searchVectors } from "./vector-search";
 
 const groqApiKey = useRuntimeConfig().groqApiKey;
@@ -54,8 +54,9 @@ The search queries should be in english and german.
 
       // find relevant sections based on search queries
       const results: SearchResult[] = [];
+      const index = createSearchIndex(sections);
       for (const [i, searchQuery] of searchQueryList.entries()) {
-            const filteredResults = processSearchResults(sections, searchQuery);
+            const filteredResults = processSearchResults(index, searchQuery);
             filteredResults.forEach(r => r.score += (3 - i));
             results.push(...filteredResults);
             results.push(...filteredResults);

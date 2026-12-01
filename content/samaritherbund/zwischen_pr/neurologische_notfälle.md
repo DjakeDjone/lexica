@@ -12,3 +12,6 @@
 - Meningitis
 - Insult
 - akute SHT
+
+## Symptome einer Hirnblutung
+

@@ -1,22 +1,18 @@
 <script setup lang="ts">
+const props = defineProps<{ open: boolean }>()
+const { data, status, execute } = useFetch('/api/navigation.json', { immediate: false })
 
-const { data } = await useAsyncData('navigation', () => {
-    return queryCollectionNavigation('docs');
-}, {
-    transform: (data) => {
-        data.forEach(item => {
-            item.open = false;
-        });
-        return data;
-    }
-});
-
+watch(() => props.open, (open) => {
+    if (open && !data.value && status.value !== 'pending') execute()
+})
 </script>
 
 
 <template>
     <div class="nav-list">
         <slot :navItems="data" />
+        <span v-if="status === 'pending'" role="status">Loading navigation…</span>
+        <button v-else-if="status === 'error'" @click="execute()">Retry navigation</button>
     </div>
 </template>
 

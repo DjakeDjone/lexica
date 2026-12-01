@@ -64,7 +64,7 @@
 
 > IMPORTANT!: <mark>Bei vorheriger Schmerzangabe keine Palpation (~Untersuchung) des Beckens im Rahmen der STU!</mark>
 
-- **K**indetische Energie -> Verletzungsmechanismus für mögliche Beckenverletzung
+- **K**inetische Energie -> Verletzungsmechanismus für mögliche Beckenverletzung
 - **I**nspektion -> sichtbare Verletzungen, Blutungen, Fehlstellungen
 - **S**chmerzen -> im Bereich des Beckens, Palpationsschmerz
 - **S**tabilisieren -> OSCE "Beckenschlinge" anwenden

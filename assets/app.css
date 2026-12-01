@@ -1,4 +1,8 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "../app.vue";
+@source "../components";
+@source "../pages";
+@source "../content";
 @plugin "@tailwindcss/typography";
 @plugin "daisyui" {
   themes: light --default, dark --prefersdark, retro, cyberpunk, valentine, aqua;

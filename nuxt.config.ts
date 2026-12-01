@@ -67,6 +67,26 @@ export default defineNuxtConfig({
     plugins: [tailwindcss()],
   },
   ssr: true,
+  experimental: { payloadExtraction: "client" },
+  nitro: {
+    // Nitro timing emits broken relative imports in the bundled Vue entry when DEBUG is set.
+    timing: false,
+    prerender: { routes: ["/", "/_payload.json", "/api/debug"] },
+    bundledStorage: ["lexica-search"],
+    hooks: {
+      async "prerender:generate"(route, nitro) {
+        if (route.route === "/api/debug" && !route.error && route.contents) {
+          // Bundle Nuxt Content's sections for cold searches on a new server instance.
+          await nitro.storage.setItem("lexica-search:sections.json", route.contents);
+          route.skip = true;
+        }
+      },
+    },
+  },
+  routeRules: {
+    "/": { prerender: true },
+    "/api/navigation.json": { prerender: true },
+  },
 
   llms: {
     domain: 'https://lexica.fri3dl.dev',

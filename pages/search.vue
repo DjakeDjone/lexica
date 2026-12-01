@@ -1,20 +1,23 @@
 <script setup lang="ts">
+import { refDebounced } from '@vueuse/core';
 
 
 const route = useRoute();
 const router = useRouter();
 
-const searchQuery = ref(route.query.q as string || '');
+const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '');
 
-watch(searchQuery, (newValue) => {
+const debouncedQuery = refDebounced(searchQuery, 250);
+
+watch(debouncedQuery, (newValue) => {
     router.replace({ query: { q: newValue } });
 });
 
-const { data: results, status } = await useFetch('/api/search', {
-    method: 'GET',
-    query: { q: searchQuery }
-});
-
+const { data: results, status } = await useAsyncData('page-search', async (_app, { signal }) => {
+    const q = debouncedQuery.value.trim();
+    if (q.length < 2) return { results: [], total: 0 };
+    return $fetch('/api/search', { query: { q }, signal });
+}, { watch: [debouncedQuery] });
 
 </script>
 
@@ -52,7 +55,7 @@ const { data: results, status } = await useFetch('/api/search', {
             </ul>
         </div>
         <div v-else-if="status === 'error'" class="text-center text-red-600 page">Error loading results.</div>
-        <div v-else-if="searchQuery.length > 0 && results && results.results.length === 0" class="text-center page">No
+        <div v-else-if="debouncedQuery.trim().length > 1 && status === 'success' && results?.total === 0" class="text-center page">No
             results found.</div>
     </div>
 </template>

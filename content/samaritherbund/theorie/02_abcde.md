@@ -92,7 +92,7 @@
 - **Inspektion**: Anschauen
 - **Palpation**: Abtasten
 - **Auskulkation**: Abhören
-
+ 
 ### Disability - Neurologie
 
 - FAST+ (face, arm, speech, text)

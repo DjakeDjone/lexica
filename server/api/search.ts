@@ -1,21 +1,25 @@
-import { processSearchResults, clearSearchSectionCache, buildFolders, type SearchResult, type SearchResultFolder, type SearchResultsResponse, Section } from '../utils/search';
+import type { H3Event } from 'h3';
+import { createSearchIndex, processSearchResults, type Section, type SearchResultsResponse } from '../utils/search';
 
-const SECTIONS: Section[] = [];
+type SearchIndex = ReturnType<typeof createSearchIndex>;
+let index: Promise<SearchIndex> | undefined;
 
-const getSectionsCached = (event: any, rebuild: boolean = false) => {
-  if (SECTIONS.length > 0 && !rebuild) {
-    return SECTIONS;
+async function loadSections(event: H3Event, rebuild: boolean) {
+  if (!import.meta.dev && !rebuild) {
+    const sections = await useStorage('lexica-search').getItem<Section[]>('sections.json');
+    if (sections) return sections;
   }
+  return await queryCollectionSearchSections(event, 'docs');
+}
 
-  console.time('Rebuild search index time');
-  console.log("Current length of SECTIONS:", SECTIONS.length);
-  SECTIONS.length = 0;
-  clearSearchSectionCache();
-  return queryCollectionSearchSections(event, 'docs').then(sections => {
-    SECTIONS.push(...sections);
-    return SECTIONS;
-  });
-};
+function getSearchIndex(event: H3Event, rebuild: boolean) {
+  if (!index || rebuild) {
+    const pending = loadSections(event, rebuild).then(createSearchIndex);
+    index = pending;
+    pending.catch(() => { if (index === pending) index = undefined; });
+  }
+  return index;
+}
 
 export default defineCachedEventHandler(async (event): Promise<SearchResultsResponse> => {
   const query = ((getQuery(event).q as string) || '').trim();
@@ -26,9 +30,9 @@ export default defineCachedEventHandler(async (event): Promise<SearchResultsResp
   if (!query || query.length < 2) {
     return { results: [], folders: [], total: 0, page, pageSize };
   }
-  const sections = await getSectionsCached(event, rebuildCache);
+  const searchIndex = await getSearchIndex(event, rebuildCache);
 
-  const filteredResults = processSearchResults(sections, query);
+  const filteredResults = processSearchResults(searchIndex, query);
 
   // paginate
   const paginatedResults = filteredResults.slice((page - 1) * pageSize, page * pageSize).map(result => {
@@ -37,9 +41,6 @@ export default defineCachedEventHandler(async (event): Promise<SearchResultsResp
     return rest;
   });
 
-  // folders
-  // const folders = buildFolders(filteredResults);
-
   return {
     results: paginatedResults,
     total: filteredResults.length,
@@ -47,4 +48,4 @@ export default defineCachedEventHandler(async (event): Promise<SearchResultsResp
     page,
     pageSize
   };
-});
+}, { shouldBypassCache: event => getQuery(event).rebuildCache === 'true' });

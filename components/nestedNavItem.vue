@@ -6,7 +6,7 @@ const props = defineProps<{
     navigation: ContentNavigationItem[]
 }>()
 
-const navigation = ref(JSON.parse(JSON.stringify(props.navigation)))
+const navigation = reactive(props.navigation)
 
 const emit = defineEmits()
 
@@ -38,8 +38,8 @@ const toggleOpen = (item: ContentNavigationItem) => {
                     </span>
                     {{ getNameOfPath(item.path) }}
                 </button>
-                <NestedNavItem @update:navOpen="closeNav()"
-                    :navigation="item.children" :class="item.open ? '' : 'hidden'" />
+                <NestedNavItem v-if="item.open" @update:navOpen="closeNav()"
+                    :navigation="item.children" />
             </div>
             <NuxtLink v-else :to="item.path" @click="closeNav()">{{ item.title }}</NuxtLink>
         </li>

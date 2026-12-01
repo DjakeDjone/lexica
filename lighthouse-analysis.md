@@ -4,6 +4,21 @@
 **Target URL:** `https://lexica.fri3dl.dev`
 **Tool:** Google Lighthouse (Headless Chrome)
 
+## First load and search follow-up, December 1, 2026
+
+The live homepage returned 105,370 bytes of HTML and contained 264 links, including the closed drawer’s document tree. A fresh, unthrottled desktop Chrome visit recorded a 1.28 s largest contentful paint. The homepage could also wait for one GitHub commit-list request and up to eight detail requests when the activity cache expired.
+
+The updated build prerenders the homepage. GitHub activity loads after hydration, and opening the drawer fetches a static navigation file. The homepage HTML now occupies 12,248 bytes before compression, or about 4.1 KiB with gzip. Applying the same gzip settings to the live HTML produced 19.9 KiB. The favicon retains its original pixels and dimensions and occupies 6,019 bytes, down from 227,390.
+
+| Local search measurement | Before | After |
+| --- | ---: | ---: |
+| Median ranking time over 220 queries against 2,647 sections | 6.3 ms | 2.4 ms |
+| First `tcp` API request on a fresh process, with page two requested concurrently | 532 ms | 145 ms |
+
+The ranking benchmark cycled through 11 terms against the same section data, including partial matches, German text, and a query with no results. A separate comparison found identical full result sets for 17 queries. The API comparison used the updated ranking code on both runs and measured the effect of bundling the sections at build time. Subsequent requests for other terms took 7–10 ms locally. The explicit rebuild path still reads the current content collection.
+
+The browser checks covered opening a navigation folder, selecting a search result with Enter, and typing on the full search page. A deployed cold-browser measurement is still needed to quantify the change in largest contentful paint.
+
 ## Overview
 
 Overall, the site has an **excellent Performance Score (98/100)**. Core web vitals are well within the "Good" thresholds. However, Lighthouse highlighted a few minor performance bottlenecks and some more significant issues in **Accessibility** and **SEO**.

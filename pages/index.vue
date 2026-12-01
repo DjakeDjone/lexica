@@ -100,8 +100,8 @@
 </template>
 
 <script setup lang="ts">
-// Logic remains unchanged
-const { data, pending, error } = await useFetch('/api/github-content-changes', {
+const { data, status, error } = useFetch('/api/github-content-changes', {
+  server: false,
   default: () => ({
     generatedAt: '',
     commits: [],
@@ -109,6 +109,7 @@ const { data, pending, error } = await useFetch('/api/github-content-changes', {
   })
 })
 
+const pending = computed(() => status.value === 'idle' || status.value === 'pending')
 const commits = computed(() => data.value?.commits ?? [])
 const contentFiles = computed(() => data.value?.contentFiles ?? [])
 

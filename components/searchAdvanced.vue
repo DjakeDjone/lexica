@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { refDebounced } from '@vueuse/core';
 
 
 
 const searchVlue = ref('');
-const debouncedSearchValue = ref('');
+const debouncedSearchValue = refDebounced(searchVlue, 250);
 
 const value = defineModel();
 const selected = ref(0);
@@ -41,23 +41,12 @@ const query = computed(() => {
     };
 });
 
-const { data: results, status } = await useFetch('/api/search', {
-    method: 'GET',
-    query,
-});
+const { data: results, status } = useAsyncData('quick-search', async (_app, { signal }) => {
+    if (query.value.q.trim().length < 2) return { results: [], total: 0 };
+    return $fetch('/api/search', { query: query.value, signal });
+}, { watch: [query] });
 
-let searchDebounceTimeout: ReturnType<typeof setTimeout> | null = null;
-
-watch(searchVlue, (newValue) => {
-    if (searchDebounceTimeout) {
-        clearTimeout(searchDebounceTimeout);
-    }
-
-    searchDebounceTimeout = setTimeout(() => {
-        debouncedSearchValue.value = newValue;
-    }, 250);
-}, { immediate: true });
-
+watch(results, () => { selected.value = 0; });
 
 const close = () => {
     emit('update:close', false);
@@ -102,12 +91,6 @@ const handleKeyDown = (e: KeyboardEvent) => {
 
 onMounted(() => {
     searchInputRef.value?.focus();
-});
-
-onUnmounted(() => {
-    if (searchDebounceTimeout) {
-        clearTimeout(searchDebounceTimeout);
-    }
 });
 
 </script>
@@ -157,8 +140,8 @@ onUnmounted(() => {
                 <div v-if="status === 'pending'" class="p-3 text-center text-base-content/60">
                     Loading...
                 </div>
-                <div v-if="searchVlue.length > 1 && results?.total === 0" class="p-3 text-center text-base-content/60">
-                    No results found for "{{ searchVlue }}"
+                <div v-if="query.q.trim().length > 1 && status === 'success' && results?.total === 0" class="p-3 text-center text-base-content/60">
+                    No results found for "{{ debouncedSearchValue }}"
                 </div>
             </div>
         </div>

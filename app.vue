@@ -115,7 +115,7 @@ const scrollToTop = () => {
         </div>
         <div class="divider mb-0"></div>
         <h2 class="text-lg font-bold">Navigation</h2>
-        <Navigation v-slot="{ navItems: navigation }">
+        <Navigation :open="navOpen" v-slot="{ navItems: navigation }">
           <li class="m-0">
             <NuxtLink to="/lexa" class="inline-flex items-center">
               Lexa
@@ -133,7 +133,7 @@ const scrollToTop = () => {
               Lohnrechner
             </NuxtLink>
           </li>
-          <NestedNavItem @update:navOpen="navOpen = false" :navigation="navigation" />
+          <NestedNavItem v-if="navigation" @update:navOpen="navOpen = false" :navigation="navigation" />
         </Navigation>
       </div>
     </div>

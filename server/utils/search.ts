@@ -51,89 +51,37 @@ export const getContentFromRaw = (raw: string): string => {
 };
 
 
-export const extendSearchResults = (results: Section[]): SearchResult[] => {
-    const extendedResults: SearchResult[] = results.map(section => ({
-        id: section.id,
-        title: section.title,
-        titles: section.titles,
-        level: section.level,
-        description: section.content.length > 200 ? section.content.substring(0, 197) + '...' : section.content,
-        content: section.content,
-        contentRaw: section.content,
-        score: 0,
-        url: section.id,
-    }));
+const tokenize = (text: string): string[] => text.match(/[\p{L}\p{N}_-]+/gu) ?? [];
 
-    // add extra pages if they are not already in results
-    extraPages.forEach(page => {
-        if (!extendedResults.find(r => r.id === page.id)) {
-            extendedResults.push({
-                ...page,
-                score: 1, // low score to not interfere with real results
-            });
-        }
+export function createSearchIndex(sections: Section[]) {
+    const pages = extraPages.filter(page => !sections.some(section => section.id === page.id));
+    return [...sections, ...pages].flatMap(section => {
+        const id = section.id.replace(/^\//, '');
+        const title = section.titles.at(-1);
+        if (!id || !title) return [];
+
+        const normalizedTitles = section.titles.map(title => title.toLowerCase());
+        const normalizedTitleText = normalizedTitles.join(' ');
+        const normalizedContent = section.content.toLowerCase();
+        return [{
+            result: {
+                id, title, titles: section.titles, level: section.level,
+                tag: section.titles.at(-2),
+                description: section.content.length > 200 ? section.content.substring(0, 197) + '...' : section.content,
+                content: section.content,
+                url: `/docs/${id}`,
+            },
+            normalizedTitles, normalizedTitleText, normalizedContent,
+            titleTokens: new Set(tokenize(normalizedTitleText)),
+            contentTokens: new Set(tokenize(normalizedContent)),
+        }];
     });
-
-    return extendedResults;
 }
 
-type SectionSearchCache = {
-    signature: string;
-    normalizedTitles: string[];
-    normalizedTitleText: string;
-    normalizedContent: string;
-    titleTokens: Set<string>;
-    contentTokens: Set<string>;
-};
+type SearchIndex = ReturnType<typeof createSearchIndex>;
 
-const sectionCache = new Map<string, SectionSearchCache>();
-
-const normalizeText = (text: string): string => text.toLowerCase();
-
-const tokenize = (text: string): string[] => {
-    const matches = text.match(/[\p{L}\p{N}_-]+/gu);
-    if (!matches) return [];
-    return matches.map(t => t.toLowerCase());
-};
-
-const getSectionCache = (section: SearchResult): SectionSearchCache => {
-    const sectionId = section.id || `${section.title}-${section.level}`;
-    const signature = `${section.title}|${section.titles.join('|')}|${section.content?.length || 0}`;
-    const existing = sectionCache.get(sectionId);
-
-    if (existing && existing.signature === signature) {
-        return existing;
-    }
-
-    const normalizedTitles = section.titles.map(normalizeText);
-    const normalizedTitleText = normalizedTitles.join(' ');
-    const normalizedContent = normalizeText(section.content || '');
-
-    const cacheEntry: SectionSearchCache = {
-        signature,
-        normalizedTitles,
-        normalizedTitleText,
-        normalizedContent,
-        titleTokens: new Set(tokenize(normalizedTitleText)),
-        contentTokens: new Set(tokenize(normalizedContent))
-    };
-
-    sectionCache.set(sectionId, cacheEntry);
-    return cacheEntry;
-};
-
-export const clearSearchSectionCache = (): void => {
-    sectionCache.clear();
-};
-
-export const scoreSection = (section: SearchResult, query: string): number => {
-    const normalizedQuery = normalizeText(query.trim());
-    if (!normalizedQuery) return 0;
-
-    const words = tokenize(normalizedQuery);
-    if (words.length === 0) return 0;
-
-    const sectionData = getSectionCache(section);
+const scoreSection = (sectionData: SearchIndex[number], normalizedQuery: string, words: string[]): number => {
+    const section = sectionData.result;
     let score = 0;
     let hasAnyMatch = false;
 
@@ -196,55 +144,25 @@ export const scoreSection = (section: SearchResult, query: string): number => {
     return score;
 };
 
-export const processSearchResults = (sections: Section[], query: string): SearchResult[] => {
-    const extendedSections = extendSearchResults(sections);
-    const results: SearchResult[] = extendedSections.map((section) => {
-        const score = scoreSection(section, query);
-        let description = '';
-        if (section.content) {
-            description = section.content.length > 200 ? section.content.substring(0, 197) + '...' : section.content;
-        }
-        // remove the '/' from the id if it exists
-        if (section.id.startsWith('/')) {
-            section.id = section.id.substring(1);
-        }
-        return {
-            id: section.id,
-            title: section.titles[section.titles.length - 1],
-            tag: section.titles.length > 1 ? section.titles[section.titles.length - 2] : undefined,
-            description,
-            content: section.content,
-            titles: section.titles,
-            level: section.level,
-            url: `/docs/${section.id}`,
-            score
-        };
-    }).filter(result => result.score > 0 && result.id && result.title);
+export const processSearchResults = (index: SearchIndex, query: string): SearchResult[] => {
+    const normalizedQuery = query.trim().toLowerCase();
+    const words = tokenize(normalizedQuery);
+    if (!words.length) return [];
 
-    // filter out results with score 0
-    const filteredResults = results.filter(result => result.score > 0);
+    const results: SearchResult[] = [];
+    const highestByTitle = new Map<string, number>();
+    for (const section of index) {
+        const score = scoreSection(section, normalizedQuery, words);
+        if (!score) continue;
+        const { title } = section.result;
+        highestByTitle.set(title, Math.max(highestByTitle.get(title) ?? 0, score));
+        results.push({ ...section.result, score });
+    }
 
-    // decrease score for duplicate titles (but keep the highest score)
-    const titleCount: Record<string, {
-        count: number;
-        highestScore: number;
-    }> = {};
-    filteredResults.forEach(result => {
-        titleCount[result.title] = {
-            count: (titleCount[result.title]?.count || 0) + 1,
-            highestScore: Math.max(titleCount[result.title]?.highestScore || 0, result.score)
-        };
-    });
-    filteredResults.forEach(result => {
-        if (titleCount[result.title].count > 1 && result.score < titleCount[result.title].highestScore) {
-            result.score -= 5;
-        }
-    });
-
-    // sort by score descending
-    filteredResults.sort((a, b) => b.score - a.score);
-
-    return filteredResults;
+    for (const result of results) {
+        if (result.score < highestByTitle.get(result.title)!) result.score -= 5;
+    }
+    return results.sort((a, b) => b.score - a.score);
 };
 
 export const buildFolders = (results: SearchResult[]): SearchResultFolder[] => {
