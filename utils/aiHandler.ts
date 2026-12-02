@@ -133,7 +133,7 @@ export const useAiHandler = () => {
         if (action === 'chat') {
              history.value.push({ role: 'user', content: question });
         } else if (action === 'generate_test') {
-             history.value.push({ role: 'user', content: "Generate a test based on the context." });
+             history.value.push({ role: 'user', content: question.trim() || "Generate a test based on the context." });
         } else if (action === 'grade_test') {
              // User submitted answers, maybe we don't need a separate user message or just a confirmation
              history.value.push({ role: 'user', content: "Submitted test answers." });

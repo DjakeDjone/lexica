@@ -30,8 +30,6 @@ watch(() => route.query.test, (value) => {
 
 const askAI = async () => {
     if (status.value.loading) return;
-    // If test mode is on, we ignore the prompt text for generation usually, or use it as topic?
-    // Plan said "Generate Test" button.
     if (isTestMode.value) {
         if (!selectedContext.value || selectedContext.value.length === 0) {
             alert("Please select context for the test.");

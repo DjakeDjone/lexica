@@ -175,7 +175,7 @@ export default defineEventHandler(async (event) => {
                     statusMessage: "Context is required for test generation",
                 });
             }
-            const result = await generateTest(context, event);
+            const result = await generateTest(context, event, question);
             return result;
         }
 

@@ -247,3 +247,8 @@ export const openLink = async (link: string, event: H3Event): Promise<SearchResu
         description: result.description || ''
     };
 };
+
+export async function openContextLinks(links: string[], event: H3Event): Promise<SearchResult[]> {
+    const sections = await Promise.all([...new Set(links)].map(link => openLink(link, event)));
+    return sections.filter((section): section is SearchResult => !!section?.content?.trim());
+}

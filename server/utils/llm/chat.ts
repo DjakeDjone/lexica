@@ -1,7 +1,7 @@
 import type { ChatCompletionMessageParam } from "groq-sdk/resources/chat/completions";
 import type { H3Event } from "h3";
 import type { SearchResult } from "../search";
-import { openLink } from "../search";
+import { openContextLinks } from "../search";
 import { getRelevantSections } from "../llm-search";
 import { systemPromptWithContext, systemPromptWithoutContext } from "./prompts";
 import { LEXA_CHAT_MODEL } from "./config";
@@ -22,17 +22,12 @@ export const askLLM = async (
         ? { ...message, content: truncateText(message.content, 1000) }
         : message);
     if (!withoutContext) {
-        if (!contextLinks) {
-            relevantSections = await getRelevantSections(prompt, event, recentHistory);
-        } else {
-            for (const link of contextLinks) {
-                const section = await openLink(link, event);
-                if (section) {
-                    relevantSections.push(section);
-                } else {
-                    console.warn(`Could not fetch section for link: ${link}, ${section}`);
-                }
+        relevantSections = await openContextLinks(contextLinks ?? [], event);
+        if (!relevantSections.length) {
+            if (contextLinks?.length && !aiSettings.useTools) {
+                throw createError({ statusCode: 422, statusMessage: "The selected sources are unavailable. Choose another source." });
             }
+            relevantSections = await getRelevantSections(prompt, event, recentHistory);
         }
     }
 

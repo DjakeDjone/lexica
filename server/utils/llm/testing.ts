@@ -1,34 +1,37 @@
 import type { H3Event } from "h3";
-import type { SearchResult } from "../search";
-import { openLink } from "../search";
+import { openContextLinks } from "../search";
 import { createGroqClient, getResponseContent, sectionsToContext } from "./shared";
 import { systemPromptForGrading, systemPromptForTestGeneration } from "./prompts";
 import type { TestAnswer, TestGrading, TestQuestion } from "./types";
 
-export const generateTest = async (contextLinks: string[], event: H3Event) => {
-    const relevantSections: SearchResult[] = [];
-    for (const link of contextLinks) {
-        const section = await openLink(link, event);
-        if (section) {
-            relevantSections.push(section);
-        }
+async function loadTestSources(links: string[], event: H3Event) {
+    const sections = await openContextLinks(links, event);
+    if (!sections.length) {
+        throw createError({ statusCode: 422, statusMessage: "The selected test sources are unavailable. Choose another source." });
     }
+    return sections;
+}
 
+export const generateTest = async (contextLinks: string[], event: H3Event, topic?: string) => {
+    const relevantSections = await loadTestSources(contextLinks, event);
     const context = sectionsToContext(relevantSections);
     const groq = createGroqClient();
     const response = await groq.chat.completions.create({
         model: DEFAULT_LLM_MODEL,
         messages: [
             { role: "system", content: systemPromptForTestGeneration },
-            { role: "user", content: `Context:\n${context}\n\nGenerate a test.` },
+            { role: "user", content: `Context:\n${context}\n\n${topic?.trim() || "Generate a test."}` },
         ],
         response_format: { type: "json_object" },
         temperature: 0.1,
     });
 
     const parsedContent = JSON.parse(getResponseContent(response));
+    if (!Array.isArray(parsedContent?.questions) || !parsedContent.questions.length) {
+        throw createError({ statusCode: 502, statusMessage: "The AI returned no test questions. Please try again." });
+    }
     return {
-        test: (parsedContent.questions || []) as TestQuestion[],
+        test: parsedContent.questions as TestQuestion[],
         relevantSections: relevantSections.map((section) => ({
             title: section.title,
             url: section.url,
@@ -42,18 +45,10 @@ export const gradeTest = async (
     contextLinks: string[],
     event: H3Event,
 ): Promise<TestGrading[]> => {
-    const relevantSections: SearchResult[] = [];
-    for (const link of contextLinks) {
-        const section = await openLink(link, event);
-        if (section) {
-            relevantSections.push(section);
-        }
-    }
-
-    const context = sectionsToContext(relevantSections);
+    const context = sectionsToContext(await loadTestSources(contextLinks, event));
     const groq = createGroqClient();
     const response = await groq.chat.completions.create({
-        model: "llama-3.3-70b-versatile",
+        model: DEFAULT_LLM_MODEL,
         messages: [
             { role: "system", content: systemPromptForGrading },
             {
@@ -68,5 +63,10 @@ export const gradeTest = async (
     });
 
     const parsedContent = JSON.parse(getResponseContent(response));
-    return (parsedContent.grading || []) as TestGrading[];
+    const grading: TestGrading[] = parsedContent?.grading;
+    if (!Array.isArray(grading) || !questions.every(q =>
+        grading.some(item => item?.questionId === q.id && typeof item.correct === "boolean"))) {
+        throw createError({ statusCode: 502, statusMessage: "The AI returned incomplete grades. Please submit the test again." });
+    }
+    return grading;
 };
